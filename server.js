@@ -1,15 +1,20 @@
 import http from 'node:http';
 import fs from 'node:fs/promises';
-import path from 'node:path';
-import { WebSocketServer } from 'ws';
+import WebSocket, { WebSocketServer } from 'ws';
 import {redisPublish, redisSubscribe} from './connection.js'
 const PORT = process.env.PORT ?? 9000;
 const REDIS_CHANNEL = 'ws-messages';
 
 const httpServer = http.createServer(async function(req,res){
-    const indexFile = await fs.readFile(path.resolve('./index.html'), 'utf-8');
-    res.setHeader('Content-Type', 'text/html');
-    return res.end(indexFile);
+    try {
+        const page = await fs.readFile(new URL('./index.html', import.meta.url));
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(page);
+    } catch (error) {
+        console.error('Could not read index.html', error);
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Chat page unavailable');
+    }
 });
 
 const wss = new WebSocketServer({ server: httpServer });
@@ -19,7 +24,7 @@ redisSubscribe.on('message', (channel, message) => {
     if(channel == REDIS_CHANNEL){
         //broadcast the message to all of your connected clients..
         wss.clients.forEach((client) => {
-            client.send(message.toString());
+            if (client.readyState === WebSocket.OPEN) client.send(message.toString());
         });
     }
 });
